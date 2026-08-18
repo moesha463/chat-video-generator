@@ -111,7 +111,7 @@ export default function StyleSettings({ style, setStyle }) {
           <input
             type="range"
             min={0}
-            max={12}
+            max={20}
             value={style.textBorderWidth}
             onChange={(e) => setStyle({ ...style, textBorderWidth: Number(e.target.value) })}
             className="flex-1 accent-accent"
