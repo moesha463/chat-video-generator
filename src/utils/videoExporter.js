@@ -44,7 +44,7 @@ export function assertRecordingSupported(canvas) {
  * Records the full chat playback to a video file.
  * @returns {Promise<{blob: Blob, mimeType: string}>}
  */
-export async function recordVideo({ canvas, messages, characters, style, avatarImages, bgImage, fps = 30, onProgress, cancelRef }) {
+export async function recordVideo({ canvas, messages, characters, style, avatarImages, messageImages, bgImage, fps = 30, onProgress, cancelRef }) {
   assertRecordingSupported(canvas);
 
   let stream;
@@ -86,6 +86,7 @@ export async function recordVideo({ canvas, messages, characters, style, avatarI
       characters,
       style,
       avatarImages,
+      messageImages,
       bgImage,
       cancelRef,
       onProgress: (done) => onProgress?.(done / total),

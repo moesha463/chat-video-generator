@@ -20,11 +20,14 @@ const LERP = 0.18; // per-frame easing toward the target row position
 const POP_DURATION = 320; // ms for the pop/fade-in of a freshly revealed message
 const ENTER_OFFSET = 90; // px a message starts below its target row, so it visibly floats up from below the frame
 
-/** How long (ms) a message stays on screen, based on its character count and the global speed coefficient. */
-export function computeDuration(text, speed = 1) {
+/** How long (ms) a message stays on screen, based on the global speed coefficient. Text messages scale with length; image messages get a flat, comfortable viewing duration. */
+export function computeDuration(message, speed = 1) {
+  if (message.type === 'image') {
+    return 2200 / (speed || 1);
+  }
   const base = 900;
   const perChar = 42;
-  const ms = base + text.length * perChar;
+  const ms = base + (message.text?.length || 0) * perChar;
   return Math.min(6000, Math.max(1100, ms)) / (speed || 1);
 }
 
@@ -63,7 +66,7 @@ function rowGeometry(style) {
  *  - cancelRef: { current: boolean } — set true to stop playback early
  *  - onProgress(doneCount, total)
  */
-export async function playScript({ ctx, messages, characters, style, avatarImages, bgImage, cancelRef, onProgress }) {
+export async function playScript({ ctx, messages, characters, style, avatarImages, messageImages, bgImage, cancelRef, onProgress }) {
   const { orientation, rowTop, visibleCount } = rowGeometry(style);
   let entries = []; // { message, character, row (target slot), y (animated px), popStart }
   let running = true;
@@ -84,6 +87,7 @@ export async function playScript({ ctx, messages, characters, style, avatarImage
         message: e.message,
         character: e.character,
         avatarImg: avatarImages[e.message.characterId] || null,
+        messageImg: messageImages?.[e.message.id] || null,
         rowTop: e.y,
         style,
         canvasWidth: orientation.width,
@@ -121,7 +125,7 @@ export async function playScript({ ctx, messages, characters, style, avatarImage
       popStart: now,
     });
 
-    const duration = computeDuration(msg.text, style.speed);
+    const duration = computeDuration(msg, style.speed);
     await delay(duration, cancelRef);
     onProgress?.(i + 1, messages.length);
   }
@@ -130,7 +134,7 @@ export async function playScript({ ctx, messages, characters, style, avatarImage
 }
 
 /** Draws a single non-animated frame — used for the idle/editing preview. Bottom-anchored, same as the live playback ends up. */
-export function renderStaticFrame(ctx, { messages, characters, style, avatarImages, bgImage }) {
+export function renderStaticFrame(ctx, { messages, characters, style, avatarImages, messageImages, bgImage }) {
   const { orientation, rowTop, visibleCount } = rowGeometry(style);
   drawBackground(ctx, { bgColor: style.bgColor, bgImg: bgImage, width: orientation.width, height: orientation.height });
 
@@ -144,6 +148,7 @@ export function renderStaticFrame(ctx, { messages, characters, style, avatarImag
       message: msg,
       character,
       avatarImg: avatarImages[msg.characterId] || null,
+      messageImg: messageImages?.[msg.id] || null,
       rowTop: rowTop(startRow + i),
       style,
       canvasWidth: orientation.width,
@@ -156,11 +161,12 @@ export function renderStaticFrame(ctx, { messages, characters, style, avatarImag
 export { ORIENTATIONS };
 
 /**
- * Filters a script down to messages that can actually be rendered — text
- * must be non-empty after trimming, and the referenced character must still
- * exist (a character can be deleted while messages still point at its old
- * id). Returns counts so the caller can warn the user about what got
- * skipped instead of silently producing a shorter-than-expected video.
+ * Filters a script down to messages that can actually be rendered — a text
+ * message needs non-empty text, an image message needs an attached image —
+ * and the referenced character must still exist (a character can be
+ * deleted while messages still point at its old id). Returns counts so the
+ * caller can warn the user about what got skipped instead of silently
+ * producing a shorter-than-expected video.
  */
 export function getPlayableMessages(messages, characters) {
   let skippedNoCharacter = 0;
@@ -170,7 +176,8 @@ export function getPlayableMessages(messages, characters) {
       skippedNoCharacter += 1;
       return false;
     }
-    if (!m.text || !m.text.trim()) {
+    const ok = m.type === 'image' ? !!m.image : !!(m.text && m.text.trim());
+    if (!ok) {
       skippedEmpty += 1;
       return false;
     }

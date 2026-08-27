@@ -1,16 +1,21 @@
 // Pure canvas-drawing helpers for the "meme chat" visual style: bold
 // outlined pill bubbles, circular avatars with a name label underneath,
-// placed on the left or right depending on the character.
+// placed on the left or right depending on the character. A message is
+// either text (rendered as a colored pill, see drawBubble) or a photo
+// (rendered as a rounded-rect image, see drawImageBubble) — never both.
 //
-// Bubble HEIGHT is fixed — every message gets the same height, sized to
-// comfortably fit BUBBLE_LINES lines at the configured font size, which is
-// what lets chatEngine.js pack rows tightly together. Bubble WIDTH is
-// adaptive: it hugs the message's own text (plus horizontal padding) up to
-// a max cap, so short messages don't stretch across the whole frame. If a
-// message's text doesn't fit within that width cap at the configured font
-// size, the rendered font size automatically shrinks (down to
-// MIN_FONT_SIZE) until it fits. Only if it still doesn't fit at the minimum
-// size does the text get truncated with an ellipsis, as a last resort.
+// Bubble HEIGHT is fixed — every message gets the same height (text
+// bubbles are sized to comfortably fit BUBBLE_LINES lines at the
+// configured font size; photo bubbles share that same fixed height), which
+// is what lets chatEngine.js pack rows tightly together. Bubble WIDTH is
+// adaptive: a text bubble hugs its own text (plus horizontal padding) up
+// to a max cap, and a photo bubble is sized from the image's own aspect
+// ratio at that same max cap, so short messages/portrait photos don't
+// stretch across the whole frame. If a message's text doesn't fit within
+// the width cap at the configured font size, the rendered font size
+// automatically shrinks (down to MIN_FONT_SIZE) until it fits. Only if it
+// still doesn't fit at the minimum size does the text get truncated with
+// an ellipsis, as a last resort.
 import { FONT_OPTIONS } from './constants';
 
 const AVATAR_SIZE = 130;
@@ -218,6 +223,62 @@ function drawBubble(ctx, { text, top, side, x, bubbleColor, textColor, canvasWid
   ctx.restore();
 }
 
+/**
+ * Draws a photo message: a rounded-rect (not a full pill — photos read
+ * better with modest corners) image, cover-cropped to fill the box, with
+ * the same thick black outline as text bubbles. HEIGHT is fixed (same as
+ * text bubbles, so rows keep packing tightly); WIDTH comes from the
+ * image's own aspect ratio, capped at `box.maxWidth`. While the image is
+ * still loading (`img` is null), a plain placeholder square is drawn so
+ * the layout doesn't collapse to zero width.
+ */
+function drawImageBubble(ctx, { img, top, side, x, box }) {
+  const { maxWidth, fixedHeight: height } = box;
+  const radius = Math.min(28, height * 0.16);
+  const outline = 6;
+
+  const minWidth = Math.min(maxWidth, height);
+  const width = img && img.width && img.height ? Math.min(maxWidth, Math.max(minWidth, height * (img.width / img.height))) : height;
+
+  const bx = side === 'left' ? x : x - width;
+
+  ctx.save();
+  roundedRectPath(ctx, bx + outline / 2, top + outline / 2, width - outline, height - outline, radius);
+  ctx.save();
+  ctx.clip();
+  if (img) {
+    // Cover-fit (crop overflow, no letterboxing) so the image always fills the box cleanly.
+    const boxAspect = width / height;
+    const imgAspect = img.width / img.height;
+    let sx, sy, sw, sh;
+    if (imgAspect > boxAspect) {
+      sh = img.height;
+      sw = sh * boxAspect;
+      sx = (img.width - sw) / 2;
+      sy = 0;
+    } else {
+      sw = img.width;
+      sh = sw / boxAspect;
+      sx = 0;
+      sy = (img.height - sh) / 2;
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, bx, top, width, height);
+  } else {
+    ctx.fillStyle = '#3a3a42';
+    ctx.fillRect(bx, top, width, height);
+  }
+  ctx.restore();
+
+  roundedRectPath(ctx, bx + outline / 2, top + outline / 2, width - outline, height - outline, radius);
+  ctx.lineWidth = outline;
+  ctx.strokeStyle = '#000000';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+
+  return width;
+}
+
 /** Draws the circular avatar (thick black ring) + bold caps name label below it. */
 function drawAvatarBlock(ctx, { img, x, top, name, fallbackColor, fontId }) {
   const r = AVATAR_SIZE / 2;
@@ -267,17 +328,18 @@ function drawAvatarBlock(ctx, { img, x, top, name, fallbackColor, fontId }) {
 /**
  * Draws one full message row (avatar+label on its side, bubble next to it).
  * Every bubble shares the same fixed HEIGHT (`computeBubbleBox`), but its
- * WIDTH adapts to its own text. `rowTop` is the row's animated top position
- * (can be a float, can be outside the canvas while entering/leaving — the
- * caller clips). `opacity` (0..1) and `scale` (around the row's own
- * left/right edge) drive the pop-in appearance.
+ * WIDTH adapts to its own content (text or photo). `rowTop` is the row's
+ * animated top position (can be a float, can be outside the canvas while
+ * entering/leaving — the caller clips). `opacity` (0..1) and `scale`
+ * (around the row's own left/right edge) drive the pop-in appearance.
  */
-export function drawMessageRow(ctx, { message, character, avatarImg, rowTop, style, canvasWidth, opacity = 1, scale = 1 }) {
+export function drawMessageRow(ctx, { message, character, avatarImg, messageImg, rowTop, style, canvasWidth, opacity = 1, scale = 1 }) {
   const side = character.side === 'right' ? 'right' : 'left';
   const { fontId, textAlign, textBorderWidth, textBorderColor } = style;
   const box = { ...computeBubbleBox(style, canvasWidth), baseFontSize: style.fontSize };
   const { blockHeight, avatarBlockHeight } = box;
   const top = rowTop;
+  const isImage = message.type === 'image';
 
   const margin = 40;
 
@@ -301,20 +363,26 @@ export function drawMessageRow(ctx, { message, character, avatarImg, rowTop, sty
       fallbackColor: character.bubbleColor,
       fontId,
     });
-    drawBubble(ctx, {
-      text: message.text,
-      top: top + (blockHeight - box.fixedHeight) / 2,
-      side: 'left',
-      x: avatarX + AVATAR_SIZE + 26,
-      bubbleColor: character.bubbleColor,
-      textColor: character.textColor,
-      canvasWidth,
-      fontId,
-      textAlign,
-      textBorderWidth,
-      textBorderColor,
-      box,
-    });
+    const bubbleTop = top + (blockHeight - box.fixedHeight) / 2;
+    const bubbleX = avatarX + AVATAR_SIZE + 26;
+    if (isImage) {
+      drawImageBubble(ctx, { img: messageImg, top: bubbleTop, side: 'left', x: bubbleX, box });
+    } else {
+      drawBubble(ctx, {
+        text: message.text,
+        top: bubbleTop,
+        side: 'left',
+        x: bubbleX,
+        bubbleColor: character.bubbleColor,
+        textColor: character.textColor,
+        canvasWidth,
+        fontId,
+        textAlign,
+        textBorderWidth,
+        textBorderColor,
+        box,
+      });
+    }
   } else {
     const avatarX = canvasWidth - margin - AVATAR_SIZE;
     drawAvatarBlock(ctx, {
@@ -325,20 +393,26 @@ export function drawMessageRow(ctx, { message, character, avatarImg, rowTop, sty
       fallbackColor: character.bubbleColor,
       fontId,
     });
-    drawBubble(ctx, {
-      text: message.text,
-      top: top + (blockHeight - box.fixedHeight) / 2,
-      side: 'right',
-      x: avatarX - 26,
-      bubbleColor: character.bubbleColor,
-      textColor: character.textColor,
-      canvasWidth,
-      fontId,
-      textAlign,
-      textBorderWidth,
-      textBorderColor,
-      box,
-    });
+    const bubbleTop = top + (blockHeight - box.fixedHeight) / 2;
+    const bubbleX = avatarX - 26;
+    if (isImage) {
+      drawImageBubble(ctx, { img: messageImg, top: bubbleTop, side: 'right', x: bubbleX, box });
+    } else {
+      drawBubble(ctx, {
+        text: message.text,
+        top: bubbleTop,
+        side: 'right',
+        x: bubbleX,
+        bubbleColor: character.bubbleColor,
+        textColor: character.textColor,
+        canvasWidth,
+        fontId,
+        textAlign,
+        textBorderWidth,
+        textBorderColor,
+        box,
+      });
+    }
   }
   ctx.restore();
 }

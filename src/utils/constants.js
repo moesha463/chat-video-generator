@@ -55,8 +55,13 @@ export const DEFAULT_STYLE = {
   speed: 1, // coefficient: 0.5x = messages stay longer / enter slower pace, 2x = faster pacing
 };
 
+/** `type` is 'text' (default) or 'image'. Text messages use `text`; image messages use `image` (a dataURL) and ignore `text`. */
 export function makeMessage(characterId, text) {
-  return { id: crypto.randomUUID(), characterId, text };
+  return { id: crypto.randomUUID(), characterId, type: 'text', text, image: null };
+}
+
+export function makeImageMessage(characterId, image) {
+  return { id: crypto.randomUUID(), characterId, type: 'image', text: '', image };
 }
 
 export function defaultMessages(characters) {

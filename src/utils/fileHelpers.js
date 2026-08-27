@@ -78,4 +78,29 @@ export async function fileToBackgroundDataURL(file, maxDim = 1920) {
   return canvas.toDataURL('image/jpeg', 0.88);
 }
 
+/**
+ * Reads a File into a dataURL for use as a chat message photo, downscaled
+ * so its longest side never exceeds `maxDim`. Keeps PNG format (so
+ * transparent stickers/memes stay transparent); everything else is
+ * re-encoded as JPEG to keep the resulting dataURL compact.
+ */
+export async function fileToMessageImageDataURL(file, maxDim = 1280) {
+  assertValidImageFile(file);
+  const raw = await readAsDataURL(file);
+  const img = await loadImage(raw);
+
+  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+  const w = Math.round(img.width * scale);
+  const h = Math.round(img.height * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new ImageFileError('Canvas недоступен в этом браузере.');
+  ctx.drawImage(img, 0, 0, w, h);
+
+  const isPng = file.type === 'image/png';
+  return isPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.88);
+}
+
 export { ImageFileError };

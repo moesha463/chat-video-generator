@@ -23,6 +23,11 @@ export default function PreviewPlayer({ messages, characters, style }) {
   const avatarImages = useImageMap(avatarSources);
   const bgSources = useMemo(() => ({ bg: style.bgImage }), [style.bgImage]);
   const bgImages = useImageMap(bgSources);
+  const messageImageSources = useMemo(
+    () => Object.fromEntries(messages.filter((m) => m.type === 'image' && m.image).map((m) => [m.id, m.image])),
+    [messages]
+  );
+  const messageImages = useImageMap(messageImageSources);
 
   // Stop any in-flight animation/recording loop if this panel is ever unmounted mid-playback.
   useEffect(() => {
@@ -41,13 +46,13 @@ export default function PreviewPlayer({ messages, characters, style }) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     try {
-      renderStaticFrame(ctx, { messages, characters: charactersById, style, avatarImages, bgImage: bgImages.bg });
+      renderStaticFrame(ctx, { messages, characters: charactersById, style, avatarImages, messageImages, bgImage: bgImages.bg });
     } catch (err) {
       // A bad frame here would otherwise just be a silent blank canvas — surface it once via console
       // so it's debuggable, but don't spam a toast on every keystroke while editing.
       console.error('Preview render failed:', err);
     }
-  }, [messages, characters, style, avatarImages, bgImages, orientation.width, orientation.height, fontsReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [messages, characters, style, avatarImages, messageImages, bgImages, orientation.width, orientation.height, fontsReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Validates the script and returns the playable subset, or null (with a toast explaining why) if nothing can be played. */
   function validateScript() {
@@ -61,7 +66,7 @@ export default function PreviewPlayer({ messages, characters, style }) {
     }
     const { playable, skippedNoCharacter, skippedEmpty } = getPlayableMessages(messages, charactersById);
     if (playable.length === 0) {
-      toast.error('Нет сообщений, готовых к показу — проверьте, что текст не пустой и персонаж не удалён.');
+      toast.error('Нет сообщений, готовых к показу — проверьте, что текст/фото заполнены и персонаж не удалён.');
       return null;
     }
     if (skippedNoCharacter > 0) {
@@ -101,6 +106,7 @@ export default function PreviewPlayer({ messages, characters, style }) {
         characters: charactersById,
         style,
         avatarImages,
+        messageImages,
         bgImage: bgImages.bg,
         cancelRef: cancelRef.current,
       });
@@ -131,6 +137,7 @@ export default function PreviewPlayer({ messages, characters, style }) {
         characters: charactersById,
         style,
         avatarImages,
+        messageImages,
         bgImage: bgImages.bg,
         fps: 30,
         onProgress: setProgress,

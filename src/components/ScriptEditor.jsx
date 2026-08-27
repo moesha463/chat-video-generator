@@ -4,7 +4,7 @@ import MessageItem from './MessageItem';
 import { useToast } from './Toast';
 import { downloadBlob } from '../utils/saveFile';
 
-const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024; // 5MB — plenty for a text script, guards against picking the wrong file
+const MAX_IMPORT_FILE_BYTES = 25 * 1024 * 1024; // 25MB — a text-only script is tiny, but exports can now embed photo dataURLs
 
 export default function ScriptEditor({ messages, setMessages, characters }) {
   const [dragIndex, setDragIndex] = useState(null);
@@ -20,7 +20,7 @@ export default function ScriptEditor({ messages, setMessages, characters }) {
     const lastId = messages[messages.length - 1]?.characterId;
     const lastIdx = characters.findIndex((c) => c.id === lastId);
     const next = characters[(lastIdx + 1 + characters.length) % characters.length] || characters[0];
-    setMessages([...messages, { id: crypto.randomUUID(), characterId: next.id, text: '' }]);
+    setMessages([...messages, { id: crypto.randomUUID(), characterId: next.id, type: 'text', text: '', image: null }]);
   }
 
   function updateMessage(id, updated) {
@@ -54,7 +54,9 @@ export default function ScriptEditor({ messages, setMessages, characters }) {
       const enriched = messages.map((m) => ({
         characterId: m.characterId,
         speakerName: characters.find((c) => c.id === m.characterId)?.name || '',
-        text: m.text,
+        type: m.type === 'image' ? 'image' : 'text',
+        text: m.text || '',
+        image: m.type === 'image' ? m.image || null : null,
       }));
       const payload = JSON.stringify({ messages: enriched }, null, 2);
       const blob = new Blob([payload], { type: 'application/json' });
@@ -99,8 +101,10 @@ export default function ScriptEditor({ messages, setMessages, characters }) {
               skipped += 1;
               return null;
             }
+            const isImage = m.type === 'image';
             const text = String(m.text ?? '').trim();
-            if (!text) {
+            const image = isImage && typeof m.image === 'string' && m.image.startsWith('data:image/') ? m.image : null;
+            if (isImage ? !image : !text) {
               skipped += 1;
               return null;
             }
@@ -109,7 +113,9 @@ export default function ScriptEditor({ messages, setMessages, characters }) {
             return {
               id: crypto.randomUUID(),
               characterId: (byId || byName || characters[0]).id,
-              text,
+              type: isImage ? 'image' : 'text',
+              text: isImage ? '' : text,
+              image,
             };
           })
           .filter(Boolean);
